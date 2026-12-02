@@ -1,0 +1,204 @@
+#!/usr/bin/perl
+
+use strict;
+use warnings;
+
+use Digest::SHA qw(sha256_hex);
+use JSON::PP qw(encode_json);
+use POSIX qw(LONG_MAX);
+
+use PVE::API2::LXC::Status;
+use PVE::API2::Qemu;
+use PVE::Cluster;
+use PVE::HA::Config;
+use PVE::INotify;
+use PVE::JSONSchema;
+use PVE::LXC;
+use PVE::LXC::Config;
+use PVE::ProcFSTools;
+use PVE::QemuConfig;
+use PVE::QemuServer;
+use PVE::RPCEnvironment;
+use PVE::SafeSyslog;
+use PVE::StorageDependencies::Volumes;
+use PVE::Tools;
+
+die "must run on the local Proxmox node as root\n" if $> != 0;
+PVE::Cluster::check_cfs_is_mounted();
+PVE::Cluster::cfs_update(1);
+my $node = PVE::INotify::nodename();
+
+my %classes = (qemu => 'PVE::QemuConfig', lxc => 'PVE::LXC::Config');
+my %start_apis = (qemu => 'PVE::API2::Qemu', lxc => 'PVE::API2::LXC::Status');
+my %start_tasks = (qmstart => 1, vzstart => 1, hastart => 1);
+
+sub truth {
+    return $_[0] ? JSON::PP::true : JSON::PP::false;
+}
+
+sub is_running {
+    my ($vmid, $type, $active_cts) = @_;
+    return PVE::QemuServer::check_running($vmid, 1) if $type eq 'qemu';
+    return defined($active_cts->{$vmid});
+}
+
+sub task_info {
+    my ($upid) = @_;
+    my $info = PVE::Tools::upid_decode($upid, 1);
+    return undef if !$info || $info->{node} ne $node || !$start_tasks{$info->{type}};
+    return undef if $info->{id} !~ /\A[1-9][0-9]{2,8}\z/;
+
+    my $running = PVE::ProcFSTools::check_process_running($info->{pid}, $info->{pstart});
+    return {
+        upid => $upid,
+        vmid => 0 + $info->{id},
+        timestamp => $info->{starttime},
+        running => truth($running),
+        result => $running ? undef : PVE::Tools::upid_read_status($upid),
+    };
+}
+
+sub config_digest {
+    my ($class, $vmid) = @_;
+    my $raw = PVE::Cluster::get_config($class->cfs_config_path($vmid, $node));
+    die "guest configuration is unavailable\n" if !defined($raw);
+    return sha256_hex($raw);
+}
+
+sub storage_digest {
+    my $raw = PVE::Cluster::get_config('storage.cfg');
+    return sha256_hex($raw // '');
+}
+
+sub snapshot {
+    my (@known_tasks) = @_;
+    my $guests = [];
+    my $active_cts = PVE::LXC::list_active_containers();
+    my $inventory = PVE::Cluster::get_vmlist();
+    die "Proxmox guest inventory is unavailable\n" if !exists($inventory->{version});
+    my $ids = $inventory->{ids} // {};
+
+    my $before = storage_digest();
+    my $storages = PVE::StorageDependencies::Volumes::storage_inventory($node);
+
+    for my $vmid (sort { $a <=> $b } keys %$ids) {
+        my $vm = $ids->{$vmid};
+        next if ($vm->{node} // '') ne $node;
+        my $type = $vm->{type};
+        my $class = $classes{$type};
+        next if !$class;
+        my $guest = {
+            vmid => 0 + $vmid,
+            type => $type,
+            name => '',
+            # Preserve membership if a configuration is briefly unreadable during boot.
+            onboot => JSON::PP::true,
+            ha => JSON::PP::false,
+            template => JSON::PP::false,
+            running => JSON::PP::false,
+            order => LONG_MAX,
+            up => $type eq 'qemu' ? 3 : 0,
+            digest => undef,
+            volumes => {},
+        };
+        push @$guests, $guest;
+        eval {
+            my $digest = config_digest($class, $vmid);
+            my $conf = $class->load_config($vmid, $node);
+            $guest->{digest} = $digest;
+            $guest->{name} = ($type eq 'qemu' ? $conf->{name} : $conf->{hostname}) // '';
+            $guest->{onboot} = truth($conf->{onboot});
+            $guest->{ha} = truth(PVE::HA::Config::vm_is_ha_managed($vmid));
+            $guest->{template} = truth($class->is_template($conf));
+            $guest->{running} = truth(is_running($vmid, $type, $active_cts));
+
+            my $startup = $conf->{startup}
+                ? PVE::JSONSchema::pve_parse_startup_order($conf->{startup}) : {};
+            $guest->{order} = int($startup->{order}) if defined($startup->{order});
+            $guest->{up} = int($startup->{up}) if defined($startup->{up});
+            $guest->{volumes} = PVE::StorageDependencies::Volumes::get_dependencies($type, $conf);
+            die "Guest configuration changed during discovery\n"
+                if $digest ne config_digest($class, $vmid);
+        };
+        if (my $error = $@) {
+            $error =~ s/\s+\z//;
+            $guest->{error} = "$error";
+        }
+    }
+    die "Storage configuration changed during discovery\n" if $before ne storage_digest();
+
+    # Read known UPIDs directly and also discover manual/ambiguous starts in the native task list.
+    push @known_tasks, map { $_->{upid} }
+        grep { $start_tasks{$_->{type}} } @{PVE::INotify::read_file('active')};
+    my $tasks = {};
+    my %seen;
+    for my $upid (@known_tasks) {
+        next if $seen{$upid}++;
+        my $task = task_info($upid) // next;
+        push @{$tasks->{$task->{vmid}}}, $task;
+    }
+    return {
+        node => $node,
+        quorate => truth(PVE::Cluster::check_cfs_quorum(1)),
+        guests => $guests,
+        storages => $storages,
+        storageDigest => $before,
+        tasks => $tasks,
+    };
+}
+
+sub dispatch {
+    my ($type, $vmid, $guest_digest, $store_digest, @prerequisites) = @_;
+    my $class = $classes{$type} // die "invalid guest type\n";
+    die "invalid start parameters\n" if $vmid !~ /\A[1-9][0-9]{2,8}\z/
+        || $guest_digest !~ /\A[0-9a-f]{64}\z/ || $store_digest !~ /\A[0-9a-f]{64}\z/
+        || grep { $_ !~ /\A[1-9][0-9]{2,8}\z/ } @prerequisites;
+
+    umask(0022); # Keep the normal Proxmox start worker environment.
+    PVE::SafeSyslog::initlog('proxmox-storage-dependencies');
+    PVE::RPCEnvironment->setup_default_cli_env();
+    my $rpcenv = PVE::RPCEnvironment::get();
+    $rpcenv->{type} = 'priv'; # background start task, same mode as native startall
+
+    # Use the same cluster lock as HA resource edits across the final HA check and API call.
+    my $result = PVE::Cluster::cfs_lock_domain('ha', 2, sub {
+        PVE::Cluster::cfs_update(1);
+        my $ids = PVE::Cluster::get_vmlist()->{ids} // {};
+        my $current = $ids->{$vmid};
+        die "Guest ownership changed\n" if !$current || $current->{node} ne $node || $current->{type} ne $type;
+        die "Guest or storage configuration changed\n" if config_digest($class, $vmid) ne $guest_digest
+            || storage_digest() ne $store_digest;
+        my $conf = $class->load_config($vmid, $node);
+        die "Guest is no longer eligible for autostart\n" if !$conf->{onboot}
+            || $class->is_template($conf) || PVE::HA::Config::vm_is_ha_managed($vmid);
+        my $active_cts = PVE::LXC::list_active_containers();
+        return { running => JSON::PP::true } if is_running($vmid, $type, $active_cts);
+        for my $prerequisite (@prerequisites) {
+            my $dependency = $ids->{$prerequisite};
+            die "Prerequisite guest $prerequisite is no longer running on $node\n"
+                if !$dependency || $dependency->{node} ne $node || !$classes{$dependency->{type}}
+                || !is_running($prerequisite, $dependency->{type}, $active_cts);
+        }
+        for my $entry (@{PVE::INotify::read_file('active')}) {
+            next if $entry->{id} ne $vmid || !$start_tasks{$entry->{type}};
+            my $task = task_info($entry->{upid}) // next;
+            return { existing => JSON::PP::true } if $task->{running};
+        }
+
+        my $upid = $start_apis{$type}->vm_start({ node => $node, vmid => int($vmid) });
+        return { upid => $upid };
+    });
+    die $@ if $@;
+    return $result;
+}
+
+my $command = shift @ARGV // '';
+my $data;
+if ($command eq 'snapshot') {
+    $data = snapshot(@ARGV);
+} elsif ($command eq 'start' && @ARGV >= 4) {
+    $data = dispatch(@ARGV);
+} else {
+    die "usage: pve-guests snapshot [UPID ...] | start TYPE VMID GUEST-DIGEST STORAGE-DIGEST [DEPENDENCY ...]\n";
+}
+print encode_json($data), "\n";

@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+        fi
+        ;;
+esac
+
+if [ "$1" = purge ]; then
+    rm -f /var/lib/proxmox-storage-dependencies/history.json \
+        /var/lib/proxmox-storage-dependencies/pve-backups/API2.pm \
+        /var/lib/proxmox-storage-dependencies/pve-backups/index.html.tpl
+    rmdir /var/lib/proxmox-storage-dependencies/pve-backups 2>/dev/null || true
+    rmdir /var/lib/proxmox-storage-dependencies 2>/dev/null || true
+fi

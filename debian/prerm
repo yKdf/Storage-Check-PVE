@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+app=/usr/lib/proxmox-storage-dependencies
+
+case "$1" in
+    upgrade|remove|deconfigure)
+        if [ -d /run/systemd/system ]; then
+            deb-systemd-invoke stop proxmox-storage-dependencies.service
+        fi
+        ;;
+esac
+
+case "$1" in
+    remove|deconfigure)
+        "$app/integrate-boot" remove
+        "$app/integrate-web" remove
+        if [ -d /run/systemd/system ]; then
+            export PYTHONPATH="$app" PYTHONDONTWRITEBYTECODE=1
+            /usr/bin/python3 -m proxmox_storage_dependencies disarm
+            systemctl stop --no-block proxmoxstorageprobes.slice || true
+            systemctl daemon-reload
+            systemctl try-restart pvedaemon.service pveproxy.service
+        fi
+        ;;
+esac

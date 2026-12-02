@@ -1,0 +1,196 @@
+#!/usr/bin/perl
+
+use strict;
+use warnings;
+
+use Cwd qw(realpath);
+use Fcntl qw(:mode O_RDONLY O_NONBLOCK);
+use IO::Socket::IP;
+use JSON::PP qw(decode_json encode_json);
+use Socket qw(SOCK_STREAM);
+
+use PVE::Cluster;
+use PVE::RPCEnvironment;
+use PVE::Storage;
+use PVE::StorageDependencies::Volumes;
+use PVE::Tools;
+
+my %file_storage = map { $_ => 1 } qw(dir nfs cifs cephfs btrfs);
+my %lvm_storage = map { $_ => 1 } qw(lvm lvmthin);
+
+sub read_path {
+    my ($path) = @_;
+    my @info = stat($path);
+    die "can't stat '$path': $!\n" if !@info;
+    my $mode = $info[2];
+    if (S_ISDIR($mode)) {
+        opendir(my $directory, $path) or die "can't open directory '$path': $!\n";
+        local $! = 0;
+        readdir($directory);
+        die "can't read directory '$path': $!\n" if $!;
+        closedir($directory);
+    } elsif (S_ISREG($mode) || S_ISBLK($mode)) {
+        sysopen(my $file, $path, O_RDONLY | O_NONBLOCK) or die "can't open '$path': $!\n";
+        my $bytes = sysread($file, my $buffer, S_ISBLK($mode) ? 4096 : 1);
+        die "can't read '$path': $!\n" if !defined($bytes);
+        close($file);
+    } elsif (!S_ISCHR($mode) || !-r _) {
+        die "unsupported or unreadable path '$path'\n";
+    }
+}
+
+sub check_bases {
+    my ($cfg, $id) = @_;
+    my %seen;
+    while (defined($id)) {
+        die "cycle in storage base configuration at '$id'\n" if $seen{$id}++;
+        my $entry = PVE::Storage::storage_check_enabled($cfg, $id);
+        my $base = $entry->{base};
+        $id = defined($base) ? PVE::Storage::parse_volume_id($base) : undef;
+    }
+}
+
+sub error_text {
+    my ($error) = @_;
+    $error = "$error";
+    $error =~ s/ at \S+ line \d+\.?\s*$//;
+    $error =~ s/[\p{Cc}]+/ /g;
+    $error =~ s/^\s+|\s+$//g;
+    return substr($error, 0, 500) || 'native probe failed';
+}
+
+sub read_iscsi_url {
+    my ($cfg, $volume, $timeout) = @_;
+    my $url = PVE::Storage::path($cfg, $volume);
+    die "invalid iSCSI path for '$volume'\n" if $url !~ m{^iscsi://};
+    PVE::Tools::run_command(
+        ['/usr/bin/qemu-img', 'info', '-U', '-f', 'raw', '--output=json', '--', $url],
+        timeout => $timeout,
+        errmsg => 'cannot open the configured iSCSI LUN',
+        outfunc => sub {},
+        errfunc => sub {},
+    );
+}
+
+sub discover_iscsi_target {
+    my ($entry, $timeout) = @_;
+    my $target = $entry->{target};
+    my $found;
+    PVE::Tools::run_command(
+        ['/usr/bin/iscsi-ls', 'iscsi://' . $entry->{portal}],
+        timeout => $timeout,
+        errmsg => 'iSCSI target discovery failed',
+        outfunc => sub { $found = 1 if $_[0] =~ /^Target:\Q$target\E\s+Portal:/ },
+        errfunc => sub {},
+    );
+    die "configured iSCSI target was not discovered\n" if !$found;
+}
+
+sub check_volume {
+    my ($cfg, $id, $entry, $plugin, $cache, $lvs, $volume, $timeout) = @_;
+    if ($volume =~ m{^/}) {
+        read_path($volume);
+        return;
+    }
+    my ($volume_id, $name) = PVE::Storage::parse_volume_id($volume);
+    die "volume belongs to a different storage\n" if $volume_id ne $id;
+    my $type = $entry->{type};
+
+    # QEMU regenerates its own Cloud-Init volume, including allocation if it is missing.
+    # The separate snippet volumes are ordinary dependencies and are always checked.
+    return if $name =~ m{(?:^|/)vm-\d+-cloudinit(?:\.(?:raw|qcow2|vmdk))?$};
+
+    if ($lvm_storage{$type}) {
+        die "logical volume '$volume' is missing from its configured VG or thin pool\n" if !$lvs->{$volume};
+        my $path = PVE::Storage::path($cfg, $volume);
+        read_path($path) if -b $path;
+    } elsif ($type eq 'iscsi' || $type eq 'zfspool') {
+        $plugin->activate_volume($id, $entry, $name, undef, $cache);
+        read_path(scalar PVE::Storage::path($cfg, $volume));
+    } elsif ($type eq 'iscsidirect' || $type eq 'zfs') {
+        read_iscsi_url($cfg, $volume, $timeout);
+    } elsif ($file_storage{$type}) {
+        my ($kind, undef, undef, $parent, $parent_vmid) = PVE::Storage::parse_volname($cfg, $volume);
+        read_path(scalar PVE::Storage::path($cfg, $volume));
+        if (defined($parent) && defined($parent_vmid) && $kind =~ /^(?:images|vm-vol|ct-vol|rootdir)$/) {
+            read_path(scalar PVE::Storage::path($cfg, "$id:$parent_vmid/$parent"));
+        }
+    } else {
+        my $size = PVE::Storage::volume_size_info($cfg, $volume, $timeout);
+        die "backend did not report an existing volume '$volume'\n" if !defined($size) || $size <= 0;
+    }
+}
+
+sub probe {
+    my ($request) = @_;
+    my $id = $request->{storage};
+    my $timeout = $request->{timeout};
+    my $volumes = $request->{checkVolumes} ? $request->{volumes} : [];
+    if ($id =~ m{^\@path:(/.*)$}) {
+        my $path = $1;
+        read_path($path);
+        return {
+            available => JSON::PP::true,
+            reason => '',
+            volumes => $request->{checkVolumes} ? { $path => undef } : {},
+            remote => PVE::StorageDependencies::Volumes::path_is_remote(
+                realpath($path) // $path, PVE::StorageDependencies::Volumes::mount_types(),
+            ) ? JSON::PP::true : JSON::PP::false,
+        };
+    }
+
+    PVE::Cluster::cfs_update(1);
+    my $rpcenv = PVE::RPCEnvironment->init('cli');
+    $rpcenv->set_user('root@pam');
+    my $cfg = PVE::Storage::config();
+    check_bases($cfg, $id);
+    my $entry = PVE::Storage::storage_check_enabled($cfg, $id);
+    my $type = $entry->{type};
+    my $plugin = PVE::Storage::Plugin->lookup($type);
+    my $cache = { status_only => 1 };
+    PVE::Storage::activate_storage($cfg, $id, $cache);
+    my (undef, undef, undef, $active) = $plugin->status($id, $entry, $cache);
+    die "Proxmox reports storage '$id' inactive\n" if !$active;
+
+    if ($type eq 'iscsidirect') {
+        # Native iscsidirect status is unconditional, so verify the target via SendTargets.
+        discover_iscsi_target($entry, $timeout);
+    } elsif ($type eq 'zfs') {
+        # The SSH pool check does not verify the iSCSI data port.
+        my ($host, $port) = PVE::Tools::parse_host_and_port($entry->{portal});
+        my $socket = defined($host) && IO::Socket::IP->new(
+            PeerHost => $host, PeerPort => $port // 3260, Type => SOCK_STREAM, Timeout => $timeout,
+        );
+        die "cannot connect to the configured iSCSI portal\n" if !$socket;
+        close($socket);
+    }
+
+    my %lvs;
+    if ($lvm_storage{$type} && @$volumes) {
+        my $list = $plugin->list_images($id, $entry, undef, $volumes, $cache);
+        %lvs = map { $_->{volid} => 1 } @$list;
+    }
+
+    my %results;
+    foreach my $volume (@$volumes) {
+        eval { check_volume($cfg, $id, $entry, $plugin, $cache, \%lvs, $volume, $timeout); };
+        $results{$volume} = $@ ? error_text($@) : undef;
+    }
+    return { available => JSON::PP::true, reason => '', volumes => \%results };
+}
+
+die "must run on the local Proxmox node as root\n" if $> != 0;
+my $request = decode_json(do { local $/; <STDIN> });
+die "invalid probe request\n" if ref($request) ne 'HASH'
+    || !defined($request->{storage}) || ref($request->{storage})
+    || $request->{storage} =~ /\0/ || ($request->{timeout} // '') !~ /^\d+(?:\.\d+)?$/
+    || $request->{timeout} <= 0 || ref($request->{volumes}) ne 'ARRAY'
+    || grep { !defined($_) || ref($_) || /\0/ } $request->{volumes}->@*;
+
+# Native storage plug-ins can print information while activating storage. Keep their output
+# separate from the JSON protocol, including output written by subprocesses.
+open(my $output, '>&', \*STDOUT) or die "cannot save output descriptor: $!\n";
+open(STDOUT, '>&', \*STDERR) or die "cannot redirect output descriptor: $!\n";
+my $result = eval { probe($request) };
+$result = { available => JSON::PP::false, reason => error_text($@), volumes => {} } if $@;
+print {$output} encode_json($result), "\n";

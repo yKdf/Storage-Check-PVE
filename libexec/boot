@@ -1,0 +1,50 @@
+#!/usr/bin/python3
+"""Hand the on-boot guest list to the scheduler without holding up systemd."""
+
+import os
+import subprocess
+import sys
+import tempfile
+
+
+BACKEND = "/usr/lib/proxmox-storage-dependencies"
+BACKEND_ENV = dict(os.environ, PYTHONPATH=BACKEND, PYTHONDONTWRITEBYTECODE="1")
+NATIVE = ("/usr/bin/pvesh", "--nooutput", "create", "/nodes/localhost/startall")
+
+
+def backend(action):
+    # A regular file avoids waiting for a pipe held open by a stuck child.
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen(
+            (sys.executable, "-m", "proxmox_storage_dependencies", action),
+            env=BACKEND_ENV,
+            stdout=output,
+        )
+        try:
+            status = process.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise RuntimeError(f"{action} did not respond within four seconds") from None
+        if status:
+            raise RuntimeError(f"{action} exited with code {status}")
+        output.seek(0)
+        return output.read(256).decode("ascii").strip()
+
+
+def main():
+    try:
+        mode = backend("boot-mode")
+        if mode == "managed":
+            backend("arm")
+        elif mode == "native":
+            backend("disarm")
+            os.execv(NATIVE[0], NATIVE)
+        else:
+            raise RuntimeError(f"unexpected boot mode {mode!r}")
+    except (OSError, RuntimeError, UnicodeError) as error:
+        print(f"Storage Dependencies guest autostart withheld: {error}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

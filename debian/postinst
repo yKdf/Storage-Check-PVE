@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+app=/usr/lib/proxmox-storage-dependencies
+unit=proxmox-storage-dependencies.service
+
+case "$1" in
+    configure|triggered|abort-remove|abort-upgrade|abort-deconfigure)
+        boot_status=0
+        "$app/integrate-boot" install || boot_status=$?
+        case "$boot_status" in
+            0|3) ;;
+            *) exit "$boot_status" ;;
+        esac
+        web_status=0
+        "$app/integrate-web" install || web_status=$?
+        case "$web_status" in
+            0|3) ;;
+            *) exit "$web_status" ;;
+        esac
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+            if [ "$boot_status" -eq 0 ]; then
+                systemd-tmpfiles --create /usr/lib/tmpfiles.d/proxmox-storage-dependencies.conf
+                # pve-guests pulls in this static unit at boot; start it explicitly for live monitoring.
+                if [ ! -x /usr/sbin/policy-rc.d ] || /usr/sbin/policy-rc.d "$unit" start; then
+                    systemctl --no-block start "$unit"
+                fi
+            else
+                deb-systemd-invoke stop "$unit"
+            fi
+            systemctl try-restart pvedaemon.service pveproxy.service
+        fi
+        ;;
+esac

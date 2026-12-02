@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Storage Dependencies browser test</title>
+    <script>
+        function gettext(message) { return message; }
+        function ngettext(singular, plural, count) { return count === 1 ? singular : plural; }
+        function pgettext(context, message) { return message; }
+        function npgettext(context, singular, plural, count) { return ngettext(singular, plural, count); }
+        const errors = [];
+        window.addEventListener('error', (event) => errors.push(event.message));
+        window.Proxmox = {
+            Setup: { auth_cookie_name: 'PVEAuthCookie' }, defaultLang: 'en',
+            NodeName: 'fixture', NodeArch: 'x86_64', UserName: 'root@pam',
+        };
+    </script>
+    <script src="ext-all.js"></script>
+    <script src="charts.js"></script>
+    <script src="proxmoxlib.js"></script>
+    <script src="pvemanagerlib.js"></script>
+    <script src="storage-dependencies.js"></script>
+</head>
+<body>
+    <pre id="result">PENDING</pre>
+    <div id="datacenter"></div>
+    <div id="node"></div>
+    <script>
+        Ext.onReady(function () {
+            const settings = {
+                enabled: true, intervalSeconds: 10, stableSeconds: 60, checkTimeout: 5,
+                checkVolumes: true, requireQuorum: true, startupDelay: 0,
+                maxParallelStarts: 1, guestDependencies: {},
+            };
+            const requests = new Set();
+            const nativeRequest = Proxmox.Utils.API2Request;
+            Proxmox.Utils.API2Request = function (request) {
+                if (!request.url.includes('storage-dependencies')) {
+                    return nativeRequest.apply(this, arguments);
+                }
+                requests.add(request.url);
+                const data = request.url.endsWith('/status')
+                    ? { snapshot: { enabled: true, updatedAt: 1, guests: [], storages: [] }, history: [] }
+                    : { canModify: true, canModifyDependencies: true, overrides: {}, effective: settings, global: settings };
+                request.success({ result: { data } });
+            };
+            Ext.state.Manager.set('GuiCap', {
+                dc: { 'Sys.Audit': true }, nodes: { 'Sys.Audit': true },
+                vms: {}, access: {}, storage: {}, sdn: {}, mapping: {},
+            });
+            const scenarios = [
+                ['PVE.dc.Config', 'dctab', 'datacenter', { id: 'root', text: 'Datacenter' }, 'pveStorageDependenciesSettings'],
+                ['PVE.node.Config', 'nodetab', 'node', { id: 'node/fixture', node: 'fixture', text: 'fixture' }, 'pveStorageDependenciesNode'],
+            ];
+            const tab = 'storage-dependencies';
+            for (const [className, state, container, data, xtype] of scenarios) {
+                try {
+                    Ext.state.Manager.set(state, { value: tab });
+                    const panel = Ext.create(className, {
+                        renderTo: container, width: 900, height: 360, pveSelNode: { data },
+                    });
+                    const card = panel.getLayout().getActiveItem();
+                    if (panel.selectById(tab) !== tab || card?.xtype !== xtype) {
+                        throw new Error('Storage Dependencies menu item or card is missing');
+                    }
+                    if (className === 'PVE.node.Config') {
+                        card.setActiveTab(card.down('pveStorageDependenciesSettings'));
+                    }
+                } catch (error) {
+                    errors.push(`${className}: ${error.stack || error}`);
+                }
+            }
+            for (const url of ['/cluster/storage-dependencies', '/nodes/fixture/storage-dependencies/status',
+                                '/nodes/fixture/storage-dependencies/config']) {
+                if (!requests.has(url)) {
+                    errors.push(`Missing request to ${url}`);
+                }
+            }
+            document.getElementById('result').textContent = errors.length ? errors.join('\n') : 'PASS';
+        });
+    </script>
+</body>
+</html>

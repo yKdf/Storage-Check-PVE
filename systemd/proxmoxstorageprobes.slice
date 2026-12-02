@@ -1,0 +1,6 @@
+[Unit]
+Description=Proxmox Storage Dependencies workers
+
+[Slice]
+TasksMax=256
+CPUWeight=25

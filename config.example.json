@@ -1,0 +1,14 @@
+{
+  "global": {
+    "enabled": true,
+    "stableSeconds": 60,
+    "intervalSeconds": 10,
+    "checkTimeout": 5,
+    "checkVolumes": true,
+    "requireQuorum": true,
+    "startupDelay": 0,
+    "maxParallelStarts": 1,
+    "guestDependencies": {}
+  },
+  "nodes": {}
+}

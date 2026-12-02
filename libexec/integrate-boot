@@ -1,0 +1,130 @@
+#!/usr/bin/python3
+"""Manage the package's systemd drop-in after checking the native entry point."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+DROP_IN = Path("/etc/systemd/system/pve-guests.service.d/90-proxmox-storage-dependencies.conf")
+TEMPLATE = Path("/usr/share/proxmox-storage-dependencies/pve-guests.conf")
+MARKER = b"# Installed by proxmox-storage-dependencies. Managed file.\n"
+NATIVE_START = "/usr/bin/pvesh --nooutput create /nodes/localhost/startall"
+VENDOR_PATHS = {
+    "/lib/systemd/system/pve-guests.service",
+    "/usr/lib/systemd/system/pve-guests.service",
+}
+UNIT_PATHS = (
+    "/etc/systemd/system", "/run/systemd/system", "/usr/local/lib/systemd/system",
+    "/usr/lib/systemd/system", "/lib/systemd/system",
+)
+DROP_IN_DIRS = ("service.d", "pve-.service.d", "pve-guests.service.d", "pve-manager.service.d")
+
+
+def unit_fields(contents):
+    section = ""
+    for line in contents.replace("\\\n", " ").splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+        elif section == "Service" and line and line[0] not in "#;" and "=" in line:
+            option, value = line.split("=", 1)
+            yield option.strip(), value.strip()
+
+
+def compatible_vendor(contents):
+    fields = list(unit_fields(contents))
+    starts = [" ".join(value.split()) for key, value in fields if key == "ExecStart"]
+    return starts == [NATIVE_START] and ("Type", "oneshot") in fields
+
+
+def inspect_unit():
+    if Path("/run/systemd/system").is_dir():
+        result = subprocess.run(
+            ("/usr/bin/systemctl", "--no-pager", "cat", "pve-guests.service"),
+            check=True, stdout=subprocess.PIPE, text=True, timeout=10,
+        )
+        entries = re.split(r"(?m)^# (/.+)\n", result.stdout)
+        return [(Path(entries[i]), entries[i + 1]) for i in range(1, len(entries), 2)]
+
+    fragments = [Path(directory, "pve-guests.service") for directory in UNIT_PATHS]
+    fragment = next((path for path in fragments if path.exists() or path.is_symlink()), None)
+    if fragment is None:
+        return []
+    drop_ins = {
+        drop_in
+        for directory in UNIT_PATHS
+        for name in DROP_IN_DIRS
+        for drop_in in Path(directory, name).glob("*.conf")
+    }
+    return [(path, path.read_text(encoding="utf-8")) for path in [fragment, *sorted(drop_ins)]]
+
+
+def managed(path):
+    if path.is_symlink() or not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        return stream.readline() == MARKER
+
+
+def remove():
+    if managed(DROP_IN):
+        DROP_IN.unlink()
+        return True
+    return False
+
+
+def install():
+    entries = inspect_unit()
+    if not entries or entries[0][0].as_posix() not in VENDOR_PATHS or not compatible_vendor(entries[0][1]):
+        raise ValueError("unrecognized vendor pve-guests.service")
+    for path, contents in entries[1:]:
+        if path == DROP_IN and managed(path):
+            continue
+        if any(key == "ExecStart" for key, _ in unit_fields(contents)):
+            raise ValueError(f"another drop-in supplies ExecStart in {path}")
+
+    if (DROP_IN.exists() or DROP_IN.is_symlink()) and not managed(DROP_IN):
+        raise ValueError(f"{DROP_IN} belongs to the local administrator")
+    content = TEMPLATE.read_bytes()
+    if not content.startswith(MARKER):
+        raise ValueError("package drop-in is missing its ownership marker")
+    if managed(DROP_IN) and DROP_IN.read_bytes() == content:
+        return False
+
+    DROP_IN.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=DROP_IN.parent, prefix=".storage-dependencies-", delete=False) as staged:
+        staged_path = Path(staged.name)
+        try:
+            staged.write(content)
+            os.fchmod(staged.fileno(), 0o644)
+            staged.flush()
+            os.fsync(staged.fileno())
+            os.replace(staged_path, DROP_IN)
+        finally:
+            staged_path.unlink(missing_ok=True)
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("install", "remove"))
+    args = parser.parse_args()
+    if args.action == "remove":
+        remove()
+        return 0
+    try:
+        install()
+    except ValueError as error:
+        remove()
+        print(f"Storage Dependencies boot integration inactive: {error}", file=sys.stderr)
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

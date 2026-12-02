@@ -1,0 +1,4 @@
+interest-noawait /usr/lib/systemd/system/pve-guests.service
+interest-noawait /lib/systemd/system/pve-guests.service
+interest-noawait /usr/share/perl5/PVE/API2.pm
+interest-noawait /usr/share/pve-manager/index.html.tpl

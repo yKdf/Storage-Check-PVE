@@ -1,0 +1,19 @@
+[Unit]
+Description=Proxmox Storage Dependencies scheduler
+After=pve-cluster.service pve-guests.service
+
+[Service]
+Type=exec
+Environment=PYTHONPATH=/usr/lib/proxmox-storage-dependencies
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m proxmox_storage_dependencies daemon
+Restart=on-failure
+RestartSec=5s
+KillMode=process
+TimeoutStopSec=15s
+UMask=0077
+RuntimeDirectory=proxmox-storage-dependencies
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+StateDirectory=proxmox-storage-dependencies
+StateDirectoryMode=0700
