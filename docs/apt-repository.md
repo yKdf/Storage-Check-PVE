@@ -5,7 +5,7 @@ O repositório distribui `proxmox-storage-dependencies` para Debian 13 (Trixie) 
 ## Configurar o Cloudflare R2
 
 1. Crie um bucket dedicado ao APT no R2. Em **Settings → Custom Domains**, vincule `packages.infcraft.net`. A zona `infcraft.net` precisa estar na mesma conta Cloudflare que o bucket.
-2. Crie um token da API do R2 com permissão **Object Read & Write**, limitado a esse bucket. Guarde **Access Key ID** e **Secret Access Key** para o GitHub Actions. Use o endpoint S3 do bucket, no formato `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, para a publicação.
+2. Crie um token da API do R2 com permissão **Object Read & Write**, limitado a esse bucket. Guarde **Access Key ID** e **Secret Access Key** para o GitHub Actions. Use o endpoint S3 da conta, no formato `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, para a publicação.
 3. Configure o cache para respeitar os cabeçalhos de origem. Se a zona usa regras de cache, aplique **Bypass cache** a `/dists/trixie/InRelease` e `/install.sh`. Os objetos em `pool/` e `by-hash/` podem ter cache longo. Preserve esses objetos nas regras de ciclo de vida para que clientes com um índice anterior terminem seus downloads. [Domínio personalizado do R2](https://developers.cloudflare.com/r2/buckets/public-buckets/) · [Operações condicionais do R2](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
 
 ## Criar a chave e configurar o GitHub
@@ -25,8 +25,8 @@ Em **Settings → Secrets and variables → Actions** no repositório do GitHub,
 | Secret | `R2_SECRET_ACCESS_KEY` | Secret Access Key do token R2 |
 | Secret | `GPG_PRIVATE_KEY` | Chave privada exportada com `gpg --armor --export-secret-keys "$fingerprint"` |
 | Secret | `GPG_PASSPHRASE` | Senha da chave, quando definida |
-| Variable | `R2_BUCKET` | Nome do bucket |
-| Variable | `R2_ENDPOINT` | Endpoint S3 do R2, com `https://` |
+| Variable | `R2_BUCKET` | Nome do bucket, por exemplo `storage-check` |
+| Variable | `R2_ENDPOINT` | Endpoint S3 da conta, por exemplo `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, sem caminho |
 | Variable | `GPG_FINGERPRINT` | Fingerprint completo da chave primária |
 
 Defina a variável de shell `fingerprint` com o fingerprint completo mostrado pelo GnuPG. Com `gh` autenticado e o repositório selecionado, a chave pode ser enviada ao Secret sem criar um arquivo no projeto.
@@ -49,6 +49,10 @@ git push origin v0.2.1
 Também é possível disparar o workflow publicando uma release associada à tag. Se o repositório usa releases imutáveis, envie a tag para que o workflow possa anexar o `.deb` e `SHA256SUMS` antes de publicar a release. O workflow executa os testes, compila o pacote e compara a versão do artefato com a tag. Use uma nova versão Debian para distribuir alterações. [Publicação de releases no GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 Ao corrigir o código após uma falha de publicação, crie uma nova tag com a versão corrigida. A opção **Re-run jobs** do GitHub usa o mesmo commit da execução original. [Reexecução de workflows do GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+### Corrigir objetos enviados com o nome do bucket como prefixo
+
+Na variável `R2_ENDPOINT`, use o endereço S3 da conta até `.r2.cloudflarestorage.com`. Em `R2_BUCKET`, use apenas o nome do bucket. A AWS CLI já inclui o bucket na requisição. Reexecute a publicação após corrigir as variáveis e confira `install.sh`, `storage-check-archive-keyring.asc` e `dists/trixie/InRelease` na raiz do bucket. Preserve os objetos já publicados durante a validação. Se o domínio continuar retornando um 404 em cache para um objeto presente na raiz, invalide a URL específica. [Endpoint S3 do R2](https://developers.cloudflare.com/r2/get-started/s3/) · [Invalidação por URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)
 
 ### Consistência durante a publicação
 

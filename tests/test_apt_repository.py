@@ -41,6 +41,25 @@ class ObjectStore:
         self.writes.append(key)
 
 
+class R2EndpointTests(unittest.TestCase):
+    def test_bucket_and_root_object_key_are_passed_separately(self):
+        endpoint = "https://account-id.r2.cloudflarestorage.com"
+        store = repository.R2(endpoint + "/", "storage-check")
+        with patch.object(repository, "run") as aws:
+            store.command_for("put-object", "install.sh")
+        arguments = aws.call_args.args
+        self.assertEqual(arguments[1:3], ("--endpoint-url", endpoint))
+        self.assertEqual(arguments[-5:], ("put-object", "--bucket", "storage-check", "--key", "install.sh"))
+
+    def test_rejects_bucket_in_the_endpoint_path(self):
+        with self.assertRaisesRegex(ValueError, "R2_ENDPOINT.*without a bucket or path"):
+            repository.R2("https://account-id.r2.cloudflarestorage.com/storage-check", "storage-check")
+
+    def test_rejects_object_prefix_in_the_bucket_name(self):
+        with self.assertRaisesRegex(ValueError, "R2_BUCKET.*without an object prefix"):
+            repository.R2("https://account-id.r2.cloudflarestorage.com", "storage-check/apt")
+
+
 @unittest.skipUnless(all(shutil.which(tool) for tool in ("reprepro", "gpg", "gpgconf", "dpkg-deb", "apt-get", "apt-cache")),
                      "requires reprepro, GnuPG, dpkg and APT")
 class RepositoryIntegrationTests(unittest.TestCase):

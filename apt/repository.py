@@ -121,9 +121,14 @@ class ConflictError(Exception):
 
 class R2:
     def __init__(self, endpoint, bucket):
-        if urlsplit(endpoint).scheme != "https" or not urlsplit(endpoint).netloc:
-            raise ValueError("R2_ENDPOINT must be an HTTPS URL")
-        self.command = ["aws", "--endpoint-url", endpoint, "--region", "auto", "--no-cli-pager", "--output", "json", "s3api"]
+        account = urlsplit(endpoint)
+        if (account.scheme != "https" or not account.hostname or account.username is not None
+                or account.path not in ("", "/") or account.query or account.fragment):
+            raise ValueError("R2_ENDPOINT must be the HTTPS account endpoint without a bucket or path")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket):
+            raise ValueError("R2_BUCKET must be the bucket name without an object prefix")
+        self.command = ["aws", "--endpoint-url", f"https://{account.netloc}", "--region", "auto",
+                        "--no-cli-pager", "--output", "json", "s3api"]
         self.bucket = bucket
 
     def command_for(self, operation, key, *options):
