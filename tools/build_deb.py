@@ -42,6 +42,7 @@ def payload():
         f"usr/lib/tmpfiles.d/{PACKAGE}.conf": (f"systemd/{PACKAGE}.tmpfiles", 0o644),
         f"{DOC}/README.md": ("README.md", 0o644),
         f"{DOC}/docs/architecture.md": ("docs/architecture.md", 0o644),
+        f"{DOC}/docs/apt-repository.md": ("docs/apt-repository.md", 0o644),
         f"{DOC}/config.example.json": ("config.example.json", 0o644),
         f"{DOC}/copyright": ("debian/copyright", 0o644),
         f"{DOC}/LICENSE": ("LICENSE", 0o644),

@@ -42,7 +42,7 @@ def main():
         else:
             raise RuntimeError(f"unexpected boot mode {mode!r}")
     except (OSError, RuntimeError, UnicodeError) as error:
-        print(f"Storage Dependencies guest autostart withheld: {error}", file=sys.stderr)
+        print(f"Storage Check guest autostart withheld: {error}", file=sys.stderr)
     return 0
 
 

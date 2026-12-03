@@ -121,7 +121,7 @@ def main():
         install()
     except ValueError as error:
         remove()
-        print(f"Storage Dependencies boot integration inactive: {error}", file=sys.stderr)
+        print(f"Storage Check boot integration inactive: {error}", file=sys.stderr)
         return 3
     return 0
 

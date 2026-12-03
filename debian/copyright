@@ -1,5 +1,5 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Proxmox Storage Dependencies
+Upstream-Name: Storage Check
 
 Files: *
 Copyright: 2026 Proxmox Storage Dependencies Contributors

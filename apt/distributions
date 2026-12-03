@@ -1,0 +1,8 @@
+Origin: Storage Check
+Label: Storage Check
+Suite: trixie
+Codename: trixie
+Architectures: amd64 arm64
+Components: main
+Description: Storage Check packages for Proxmox VE 9
+DebIndices: Packages Release . .gz

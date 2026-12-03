@@ -1,10 +1,10 @@
 Package: proxmox-storage-dependencies
-Version: 0.1.2
+Version: 0.2.0
 Architecture: all
-Maintainer: Proxmox Storage Dependencies Contributors <root@localhost>
+Maintainer: Storage Check Contributors <root@localhost>
 Section: admin
 Priority: optional
 Depends: python3 (>= 3.11), perl, systemd (>= 250), init-system-helpers, pve-manager (>= 9.0), pve-manager (<< 10~), pve-cluster, pve-ha-manager, qemu-server, pve-container, libpve-storage-perl
-Description: storage-aware guest autostart for Proxmox VE 9
+Description: Storage Check guest autostart for Proxmox VE 9
  Gates on-boot QEMU and LXC guest startup on storage availability and
  exposes node status and cluster configuration in the Proxmox VE web UI.

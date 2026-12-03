@@ -1,5 +1,5 @@
 [Unit]
-Description=Proxmox Storage Dependencies workers
+Description=Storage Check workers
 
 [Slice]
 TasksMax=256

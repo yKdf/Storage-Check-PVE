@@ -6,7 +6,7 @@
         return;
     }
 
-    const title = 'Storage Dependencies';
+    const title = 'Storage Check';
     const settings = [
         { name: 'enabled', label: gettext('Enabled'), type: 'boolean' },
         { name: 'intervalSeconds', label: gettext('Check interval (seconds)'), min: 1, max: 3600 },

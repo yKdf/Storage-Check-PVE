@@ -1,5 +1,5 @@
 [Unit]
-Description=Proxmox Storage Dependencies scheduler
+Description=Storage Check scheduler
 After=pve-cluster.service pve-guests.service
 
 [Service]

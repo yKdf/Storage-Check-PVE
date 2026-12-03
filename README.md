@@ -1,6 +1,6 @@
-# Proxmox Storage Dependencies
+# Storage Check
 
-Extensão para o Proxmox VE 9 que adia a partida automática de VMs e containers quando seus discos ou volumes dependem de armazenamento indisponível. O pacote usa a configuração **Start at boot** de cada guest, consulta os storages pelo Proxmox e inicia os guests pendentes quando suas dependências voltam a ficar acessíveis.
+Extensão independente para o Proxmox VE 9 que adia a partida automática de VMs e containers quando seus discos ou volumes dependem de armazenamento indisponível. O pacote usa a configuração **Start at boot** de cada guest, consulta os storages pelo Proxmox e inicia os guests pendentes quando suas dependências voltam a ficar acessíveis.
 
 Por exemplo, com o TrueNAS indisponível, uma VM que usa apenas `local-lvm` pode iniciar no primeiro teste bem-sucedido. VMs que usam o NFS do TrueNAS ficam na fila, inclusive quando combinam discos NFS e locais. Com a configuração padrão, o NFS precisa passar nas verificações durante pelo menos 60 segundos antes que a fila seja liberada. Guests com **Start at boot** desabilitado permanecem fora da fila.
 
@@ -8,11 +8,23 @@ Por exemplo, com o TrueNAS indisponível, uma VM que usa apenas `local-lvm` pode
 
 Use um host Proxmox VE 9 e instale em cada node que deve gerenciar sua fila de boot. Em um cluster, a configuração é compartilhada pelo `pmxcfs`. A instalação e as atualizações recarregam o systemd e reiniciam os serviços de API e web quando ativos. Com a política local do Debian permitindo, o monitoramento começa na instalação. A primeira fila é criada no próximo boot do node. Uma atualização do pacote durante o mesmo boot mantém o estado da fila.
 
+Em um node com Debian 13 (Trixie) e Proxmox VE 9, execute como root após a primeira publicação do repositório.
+
+```bash
+apt install curl
+curl -fsSL https://packages.infcraft.net/install.sh | bash
+apt install proxmox-storage-dependencies
+```
+
+O instalador configura o repositório assinado e atualiza a lista de pacotes. Uma instalação anterior pode adicionar o repositório com o mesmo comando e atualizar pelo APT ou pela aba **Updates** do node. O identificador Debian permanece `proxmox-storage-dependencies`, de modo que as versões anteriores recebem a atualização com as configurações e o estado existentes. [Implantação e assinatura do repositório APT](docs/apt-repository.md)
+
+Para instalar um `.deb` local, use o comando abaixo no diretório do arquivo.
+
 ```bash
 apt install ./proxmox-storage-dependencies.deb
 ```
 
-Atualize a página do Proxmox depois da instalação. Use **Datacenter → Storage Dependencies** para definir a política do cluster e **Node → Storage Dependencies** para ver a fila, disponibilidade dos storages, tempos de espera, histórico e ajustes do node.
+Atualize a página do Proxmox depois da instalação ou atualização. Use **Datacenter → Storage Check** para definir a política do cluster e **Node → Storage Check** para ver a fila, disponibilidade dos storages, tempos de espera, histórico e ajustes do node.
 
 O pacote instala um drop-in do systemd para o autostart e usa dois pontos de integração na API e na interface web. A instalação valida os arquivos do Proxmox antes de aplicar as integrações. Consulte a saída do `apt` se o instalador indicar que algum ponto de integração permaneceu inativo após uma atualização ou personalização local. [Arquitetura e ciclo de atualização](docs/architecture.md)
 
@@ -69,7 +81,7 @@ dpkg-deb --contents dist/proxmox-storage-dependencies.deb
 
 Para testar os arquivos originais de uma versão específica, forneça o `.deb` oficial de `pve-manager` em `PVE_MANAGER_DEBS`. Use `:` para passar mais de um arquivo. O teste extrai os arquivos em um diretório temporário e verifica os pontos de integração e a reversão.
 
-O teste de navegação em Chromium usa `PVE_TEST_BROWSER` para localizar o executável e `PVE_TEST_WEB_ASSETS` para localizar os arquivos oficiais `ext-all.js`, `charts.js`, `proxmoxlib.js` e `pvemanagerlib.js`. Com essas variáveis, `python3 -m unittest discover -s web -v` abre os painéis nativos de Datacenter e Node e seleciona **Storage Dependencies** em ambos.
+O teste de navegação em Chromium usa `PVE_TEST_BROWSER` para localizar o executável e `PVE_TEST_WEB_ASSETS` para localizar os arquivos oficiais `ext-all.js`, `charts.js`, `proxmoxlib.js` e `pvemanagerlib.js`. Com essas variáveis, `python3 -m unittest discover -s web -v` abre os painéis nativos de Datacenter e Node e seleciona **Storage Check** em ambos.
 
 O roteiro de validação em laboratório cobre a partida de um guest local durante a indisponibilidade do NFS, recuperação, HA, permissões, upgrade e desinstalação. [Arquitetura e validação](docs/architecture.md)
 

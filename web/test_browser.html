@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Storage Dependencies browser test</title>
+    <title>Storage Check browser test</title>
     <script>
         function gettext(message) { return message; }
         function ngettext(singular, plural, count) { return count === 1 ? singular : plural; }
@@ -60,8 +60,9 @@
                         renderTo: container, width: 900, height: 360, pveSelNode: { data },
                     });
                     const card = panel.getLayout().getActiveItem();
-                    if (panel.selectById(tab) !== tab || card?.xtype !== xtype) {
-                        throw new Error('Storage Dependencies menu item or card is missing');
+                    const menuItem = panel.store.getRoot().findChild('id', tab, true);
+                    if (menuItem?.get('text') !== 'Storage Check' || panel.selectById(tab) !== tab || card?.xtype !== xtype) {
+                        throw new Error('Storage Check menu item or card is missing');
                     }
                     if (className === 'PVE.node.Config') {
                         card.setActiveTab(card.down('pveStorageDependenciesSettings'));

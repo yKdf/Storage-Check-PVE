@@ -113,7 +113,7 @@ sub validate_settings {
 sub read_config {
     PVE::Cluster::check_cfs_is_mounted();
     my $config = read_json($config_path, $config_limit, {});
-    die "invalid storage dependencies configuration\n"
+    die "invalid Storage Check configuration\n"
         if ref($config) ne 'HASH' || grep { $_ ne 'global' && $_ ne 'nodes' } keys %$config;
     $config->{global} = {} if !exists $config->{global};
     $config->{nodes} = {} if !exists $config->{nodes};
@@ -325,7 +325,7 @@ sub register_settings {
     }
     $class->register_method({
         name => 'get_settings', path => $route, method => 'GET', protected => 1, %routing,
-        description => 'Read Storage Dependencies settings.',
+        description => 'Read Storage Check settings.',
         permissions => { check => ['or', ['perm', $path, ['Sys.Audit']], ['perm', $path, ['Sys.Modify']]] },
         parameters => { additionalProperties => 0, properties => \%node },
         returns => { type => 'object', properties => {
@@ -340,7 +340,7 @@ sub register_settings {
     });
     $class->register_method({
         name => 'update_settings', path => $route, method => 'PUT', protected => 1, %routing,
-        description => 'Update Storage Dependencies settings.',
+        description => 'Update Storage Check settings.',
         permissions => { check => ['perm', $path, ['Sys.Modify']] },
         parameters => { additionalProperties => 0, properties => { %node, %options } },
         returns => { type => 'null' },

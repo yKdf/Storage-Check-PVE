@@ -128,13 +128,13 @@ def package_manifest():
 
 def verify_api():
     verification = '''
-        die "Storage Dependencies API did not register\n"
+        die "Storage Check API did not register\n"
             unless $PVE::StorageDependencies::API::mounted;
         for my $path (qw(/cluster/storage-dependencies /nodes/test/storage-dependencies/config
                          /nodes/test/storage-dependencies/status)) {
             for my $method ($path =~ /status$/ ? ('GET') : ('GET', 'PUT')) {
                 my ($class, $info) = PVE::API2->find_handler($method, $path, {});
-                die "Storage Dependencies route $method $path did not register\n" unless $class;
+                die "Storage Check route $method $path did not register\n" unless $class;
                 PVE::JSONSchema::validate_method_info($info);
             }
         }
@@ -203,12 +203,12 @@ def main():
                     install()
                 except UnsupportedIntegration as error:
                     remove()
-                    print(f'Storage Dependencies integration skipped: {error}', file=sys.stderr)
+                    print(f'Storage Check integration skipped: {error}', file=sys.stderr)
                     return 3
             else:
                 remove()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f'Storage Dependencies integration: {error}', file=sys.stderr)
+        print(f'Storage Check integration: {error}', file=sys.stderr)
         return 1
     return 0
 
