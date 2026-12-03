@@ -80,3 +80,55 @@ elif args[:2] != ["release", "create"]:
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no longer matches the commit that was built", result.stderr)
         self.assertEqual(calls, [["api", ref]])
+
+    def download_assets(self, *, manifest=None, tag=None, draft=False):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        assets = self.directory / "dist"
+        gh = directory / "gh"
+        gh.write_text('''#!/usr/bin/env python3
+import os, shutil, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+assert args[2:5] == [os.environ["PACKAGE_TAG"], "--repo", os.environ["GITHUB_REPOSITORY"]]
+if args[:2] == ["release", "view"]:
+    print(os.environ["RELEASE_DRAFT"])
+elif args[:2] == ["release", "download"]:
+    assert args[5:] == ["--pattern", "proxmox-storage-dependencies.deb", "--pattern", "SHA256SUMS", "--dir", "dist"]
+    shutil.copyfile(Path(os.environ["ASSETS"]) / "proxmox-storage-dependencies.deb",
+                    "dist/proxmox-storage-dependencies.deb")
+    Path("dist/SHA256SUMS").write_text(os.environ["RELEASE_MANIFEST"])
+else:
+    sys.exit(2)
+''', encoding="ascii")
+        gh.chmod(0o755)
+        env = dict(os.environ, PACKAGE_TAG=tag or self.tag, GITHUB_REPOSITORY=REPOSITORY,
+                   ASSETS=str(assets), RELEASE_DRAFT=json.dumps(draft), PATH=f"{directory}:{os.environ['PATH']}",
+                   RELEASE_MANIFEST=manifest if manifest is not None else (assets / "SHA256SUMS").read_text())
+        result = subprocess.run(("bash", ROOT / ".github/scripts/download-release.sh"), cwd=directory,
+                                capture_output=True, text=True, env=env)
+        return result, directory / "dist" / "proxmox-storage-dependencies.deb"
+
+    def test_recovery_uses_the_published_package_bytes(self):
+        result, downloaded = self.download_assets()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(downloaded.read_bytes(), (self.directory / "dist" / downloaded.name).read_bytes())
+
+    def test_recovery_rejects_corrupted_assets(self):
+        result, _ = self.download_assets(manifest=f"{'0' * 64}  proxmox-storage-dependencies.deb\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("computed checksum did NOT match", result.stderr)
+
+    def test_recovery_rejects_a_manifest_for_another_file(self):
+        result, _ = self.download_assets(manifest=f"{'0' * 64}  ../unrelated\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must identify exactly", result.stderr)
+
+    def test_recovery_rejects_wrong_version_and_draft_release(self):
+        result, _ = self.download_assets(tag="v0.0.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match the Debian package version", result.stderr)
+        result, downloaded = self.download_assets(draft=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("before deploying its assets", result.stderr)
+        self.assertFalse(downloaded.exists())

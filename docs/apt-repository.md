@@ -39,20 +39,26 @@ Restrinja a criação e alteração das tags de versão a quem pode publicar o p
 
 ## Publicar uma versão
 
-Use uma tag `v<versão>` igual ao campo `Version` em `debian/control`. Para `0.2.1`, crie a tag `v0.2.1` no commit que será distribuído e envie ao GitHub.
+Use uma tag `v<versão>` igual ao campo `Version` em `debian/control`. Para distribuir uma versão nova, como `0.2.2`, atualize esse campo, crie a tag no commit correspondente e envie ao GitHub.
 
 ```bash
-git tag -a v0.2.1 -m 'Storage Check 0.2.1'
-git push origin v0.2.1
+git tag -a v0.2.2 -m 'Storage Check 0.2.2'
+git push origin v0.2.2
 ```
 
 Também é possível disparar o workflow publicando uma release associada à tag. Se o repositório usa releases imutáveis, envie a tag para que o workflow possa anexar o `.deb` e `SHA256SUMS` antes de publicar a release. O workflow executa os testes, compila o pacote e compara a versão do artefato com a tag. Use uma nova versão Debian para distribuir alterações. [Publicação de releases no GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
-Ao corrigir o código após uma falha de publicação, crie uma nova tag com a versão corrigida. A opção **Re-run jobs** do GitHub usa o mesmo commit da execução original. [Reexecução de workflows do GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+Use uma versão e uma tag novas ao alterar o conteúdo de um pacote já distribuído. A opção **Re-run jobs** do GitHub usa o mesmo commit da execução original. [Reexecução de workflows do GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+### Republicar no R2 usando uma release existente
+
+Use este fluxo para recuperar uma publicação APT ou corrigir o destino R2 de um pacote já distribuído. Com o workflow atualizado na branch padrão do repositório, abra **Actions → Publish Storage Check → Run workflow**, selecione a branch padrão e informe a tag publicada, por exemplo `v0.2.1`, no campo `release_tag`.
+
+O job baixa o `.deb` e o `SHA256SUMS` anexados à release e confere o hash e a versão antes de assinar e publicar no R2. A release no GitHub permanece disponível com o pacote que já foi distribuído. [Execução manual de workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
 ### Corrigir objetos enviados com o nome do bucket como prefixo
 
-Na variável `R2_ENDPOINT`, use o endereço S3 da conta até `.r2.cloudflarestorage.com`. Em `R2_BUCKET`, use apenas o nome do bucket. A AWS CLI já inclui o bucket na requisição. Reexecute a publicação após corrigir as variáveis e confira `install.sh`, `storage-check-archive-keyring.asc` e `dists/trixie/InRelease` na raiz do bucket. Preserve os objetos já publicados durante a validação. Se o domínio continuar retornando um 404 em cache para um objeto presente na raiz, invalide a URL específica. [Endpoint S3 do R2](https://developers.cloudflare.com/r2/get-started/s3/) · [Invalidação por URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)
+Na variável `R2_ENDPOINT`, use o endereço S3 da conta até `.r2.cloudflarestorage.com`. Em `R2_BUCKET`, use apenas o nome do bucket. A AWS CLI já inclui o bucket na requisição. Depois de corrigir as variáveis, republique a release existente pelo workflow manual e confira `install.sh`, `storage-check-archive-keyring.asc` e `dists/trixie/InRelease` na raiz do bucket. Preserve os objetos já publicados durante a validação. Se o domínio continuar retornando um 404 em cache para um objeto presente na raiz, invalide a URL específica. [Endpoint S3 do R2](https://developers.cloudflare.com/r2/get-started/s3/) · [Invalidação por URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)
 
 ### Consistência durante a publicação
 
