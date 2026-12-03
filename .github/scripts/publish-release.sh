@@ -13,8 +13,13 @@ if [[ ! $PACKAGE_TAG =~ ^v[0-9][0-9A-Za-z.+~-]*$ || $PACKAGE_TAG != "v$version" 
     exit 1
 fi
 
-tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$PACKAGE_TAG" --jq .sha)
-if [[ $tag_commit != "$(git rev-parse HEAD)" ]]; then
+tag_target=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PACKAGE_TAG" --jq '.object | [.type, .sha] | @tsv')
+read -r target_type target_sha <<< "$tag_target"
+while [[ $target_type == tag ]]; do
+    tag_target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$target_sha" --jq '.object | [.type, .sha] | @tsv')
+    read -r target_type target_sha <<< "$tag_target"
+done
+if [[ $target_type != commit || $target_sha != "$(git rev-parse HEAD)" ]]; then
     printf 'Tag %s no longer matches the commit that was built.\n' "$PACKAGE_TAG" >&2
     exit 1
 fi

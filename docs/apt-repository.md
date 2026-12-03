@@ -39,14 +39,16 @@ Restrinja a criação e alteração das tags de versão a quem pode publicar o p
 
 ## Publicar uma versão
 
-Use uma tag `v<versão>` igual ao campo `Version` em `debian/control`. Por exemplo, para `0.2.0`, crie a tag `v0.2.0` no commit que será distribuído e envie ao GitHub.
+Use uma tag `v<versão>` igual ao campo `Version` em `debian/control`. Para `0.2.1`, crie a tag `v0.2.1` no commit que será distribuído e envie ao GitHub.
 
 ```bash
-git tag -a v0.2.0 -m 'Storage Check 0.2.0'
-git push origin v0.2.0
+git tag -a v0.2.1 -m 'Storage Check 0.2.1'
+git push origin v0.2.1
 ```
 
 Também é possível disparar o workflow publicando uma release associada à tag. Se o repositório usa releases imutáveis, envie a tag para que o workflow possa anexar o `.deb` e `SHA256SUMS` antes de publicar a release. O workflow executa os testes, compila o pacote e compara a versão do artefato com a tag. Use uma nova versão Debian para distribuir alterações. [Publicação de releases no GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+
+Ao corrigir o código após uma falha de publicação, crie uma nova tag com a versão corrigida. A opção **Re-run jobs** do GitHub usa o mesmo commit da execução original. [Reexecução de workflows do GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
 ### Consistência durante a publicação
 
