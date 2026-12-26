@@ -18,6 +18,7 @@ case "$1" in
         if [ -d /run/systemd/system ]; then
             export PYTHONPATH="$app" PYTHONDONTWRITEBYTECODE=1
             /usr/bin/python3 -m proxmox_storage_dependencies disarm
+            /usr/bin/python3 -m proxmox_storage_dependencies reset-nvme-queues || true
             systemctl stop --no-block proxmoxstorageprobes.slice || true
             systemctl daemon-reload
             systemctl try-restart pvedaemon.service pveproxy.service

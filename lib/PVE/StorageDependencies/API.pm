@@ -31,6 +31,7 @@ my %defaults = (
     requireQuorum => JSON::true,
     startupDelay => 0,
     maxParallelStarts => 1,
+    nvmeIoQueues => 0,
     guestDependencies => {},
 );
 my %settings = (
@@ -42,6 +43,7 @@ my %settings = (
     requireQuorum => ['boolean', 'Require cluster quorum before starting guests.'],
     startupDelay => ['integer', 'Extension startup delay in seconds.', 0, 86_400],
     maxParallelStarts => ['integer', 'Maximum number of concurrent guest starts.', 1, 64],
+    nvmeIoQueues => ['integer', 'NVMe-oF I/O queues per controller. Zero disables the override.', 0, 65_535],
     guestDependencies => ['string', 'JSON object mapping guest IDs to prerequisite guest IDs.'],
 );
 

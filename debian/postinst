@@ -20,6 +20,8 @@ case "$1" in
         esac
         if [ -d /run/systemd/system ]; then
             systemctl daemon-reload
+            PYTHONPATH="$app" PYTHONDONTWRITEBYTECODE=1 \
+                /usr/bin/python3 -m proxmox_storage_dependencies nvme-queues || true
             if [ "$boot_status" -eq 0 ]; then
                 systemd-tmpfiles --create /usr/lib/tmpfiles.d/proxmox-storage-dependencies.conf
                 # pve-guests pulls in this static unit at boot; start it explicitly for live monitoring.

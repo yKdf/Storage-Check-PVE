@@ -96,7 +96,7 @@ class PackageStartupTest(unittest.TestCase):
             systemd = root / "systemd"
             systemd.mkdir()
             log = root / "calls"
-            for name in ("integrate-boot", "integrate-web", "systemd-tmpfiles", "systemctl", "deb-systemd-invoke", "policy-rc.d"):
+            for name in ("integrate-boot", "integrate-web", "systemd-tmpfiles", "systemctl", "deb-systemd-invoke", "policy-rc.d", "python3"):
                 status = policy_status if name == "policy-rc.d" else 0
                 command = root / name
                 command.write_text(f'#!/bin/sh\nprintf "%s\\n" "{name} $*" >> "$CALL_LOG"\nexit {status}\n')
@@ -105,6 +105,7 @@ class PackageStartupTest(unittest.TestCase):
             script = script.replace("/usr/lib/proxmox-storage-dependencies", str(root))
             script = script.replace("/run/systemd/system", str(systemd))
             script = script.replace("/usr/sbin/policy-rc.d", str(root / "policy-rc.d"))
+            script = script.replace("/usr/bin/python3", str(root / "python3"))
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", CALL_LOG=str(log))
             subprocess.run(("/bin/sh", "-c", script, "postinst", "configure"), check=True, env=env)
             return log.read_text().splitlines()
@@ -112,6 +113,10 @@ class PackageStartupTest(unittest.TestCase):
     def test_starts_static_scheduler_explicitly(self):
         unit = "proxmox-storage-dependencies.service"
         calls = self.run_postinst(policy_status=0)
+        self.assertLess(
+            calls.index("python3 -m proxmox_storage_dependencies nvme-queues"),
+            calls.index("systemctl try-restart pvedaemon.service pveproxy.service"),
+        )
         self.assertLess(calls.index(f"policy-rc.d {unit} start"), calls.index(f"systemctl --no-block start {unit}"))
         self.assertNotIn(f"deb-systemd-invoke start {unit}", calls)
 

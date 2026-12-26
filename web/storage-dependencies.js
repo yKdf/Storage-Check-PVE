@@ -16,6 +16,7 @@
         { name: 'requireQuorum', label: gettext('Require cluster quorum'), type: 'boolean' },
         { name: 'startupDelay', label: gettext('Startup delay (seconds)'), min: 0, max: 86400 },
         { name: 'maxParallelStarts', label: gettext('Maximum parallel starts'), min: 1, max: 64 },
+        { name: 'nvmeIoQueues', label: gettext('NVMe-oF I/O queues (0 = default)'), min: 0, max: 65535 },
         { name: 'guestDependencies', label: gettext('Guest dependencies (JSON)'), type: 'graph' },
     ];
 

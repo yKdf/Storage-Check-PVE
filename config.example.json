@@ -8,6 +8,7 @@
     "requireQuorum": true,
     "startupDelay": 0,
     "maxParallelStarts": 1,
+    "nvmeIoQueues": 0,
     "guestDependencies": {}
   },
   "nodes": {}

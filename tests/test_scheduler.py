@@ -24,6 +24,7 @@ class SettingsTests(unittest.TestCase):
     def test_reject_invalid_values_and_cycles(self):
         for invalid in (
             {"enabled": 1}, {"checkTimeout": 0}, {"intervalSeconds": True}, {"unknown": 5},
+            {"nvmeIoQueues": -1}, {"nvmeIoQueues": 65536}, {"nvmeIoQueues": True},
             {"guestDependencies": {"104": [103], "103": [104]}},
             {"guestDependencies": {"104": [104]}},
             {"guestDependencies": {"104": [103, 103]}},
@@ -31,6 +32,11 @@ class SettingsTests(unittest.TestCase):
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 parse_settings({"global": invalid}, "pve-a")
+
+    def test_nvme_queue_count_can_be_inherited_overridden_or_disabled(self):
+        config = {"global": {"nvmeIoQueues": 4}, "nodes": {"pve-a": {"nvmeIoQueues": 0}}}
+        self.assertEqual(parse_settings(config, "pve-a").nvmeIoQueues, 0)
+        self.assertEqual(parse_settings(config, "pve-b").nvmeIoQueues, 4)
 
 
 class SchedulerTests(unittest.TestCase):

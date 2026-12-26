@@ -30,7 +30,7 @@
             const settings = {
                 enabled: true, intervalSeconds: 10, stableSeconds: 60, checkTimeout: 5,
                 checkVolumes: true, requireQuorum: true, startupDelay: 0,
-                maxParallelStarts: 1, guestDependencies: {},
+                maxParallelStarts: 1, nvmeIoQueues: 0, guestDependencies: {},
             };
             const requests = new Set();
             const nativeRequest = Proxmox.Utils.API2Request;
@@ -66,6 +66,9 @@
                     }
                     if (className === 'PVE.node.Config') {
                         card.setActiveTab(card.down('pveStorageDependenciesSettings'));
+                    }
+                    if (card.down('#nvmeIoQueues')?.getValue() !== 0) {
+                        throw new Error('NVMe-oF I/O queues setting is missing or invalid');
                     }
                 } catch (error) {
                     errors.push(`${className}: ${error.stack || error}`);

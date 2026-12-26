@@ -13,12 +13,14 @@ import tempfile
 import time
 
 from .config import BOOT_ID, RUNTIME, STATE, local_node, read_json, read_settings, write_json
+from .nvme import apply_queues
 from .scheduler import BootQueue, Guest, Scheduler, boot_time
 from .storage import MAX_PARALLEL_PROBES, StorageProbes
 
 HELPER = "/usr/lib/proxmox-storage-dependencies/pve-guests"
 HISTORY_LIMIT = 250
 NATIVE_TIMEOUT = 12
+NVME_CHECK_INTERVAL = 10
 LOGGER = logging.getLogger("proxmox-storage-dependencies")
 
 
@@ -46,6 +48,14 @@ def read_armed(node, boot_id):
     if marker.get("node") == node and marker.get("bootId") == boot_id:
         return marker["armedAt"]
     return None
+
+
+def sync_nvme_queues(node, *, reset=False):
+    RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with lock(RUNTIME / "nvme-queues.lock"):
+        queues = 0 if reset else read_settings(node).nvmeIoQueues
+        if apply_queues(queues):
+            LOGGER.info("Applied NVMe-oF I/O queue setting (%s)", queues or "default")
 
 
 def set_armed(armed):
@@ -333,12 +343,26 @@ class Daemon:
             self.last_storage_states[storage] = observation.available
 
     def run(self):
+        nvme_error = None
+        last_nvme_queues = None
+        next_nvme_check = 0
         try:
             while True:
                 settings = armed_at = None
                 try:
                     armed_at = read_armed(self.node, self.boot_id)
                     settings = read_settings(self.node)
+                    now = time.monotonic()
+                    if settings.nvmeIoQueues != last_nvme_queues or now >= next_nvme_check:
+                        last_nvme_queues = settings.nvmeIoQueues
+                        next_nvme_check = now + NVME_CHECK_INTERVAL
+                        try:
+                            sync_nvme_queues(self.node)
+                            nvme_error = None
+                        except (OSError, ValueError) as error:
+                            if str(error) != nvme_error:
+                                nvme_error = str(error)
+                                LOGGER.warning("Could not apply NVMe-oF I/O queue setting: %s", error)
                     delay = self.tick(settings, armed_at)
                 except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
                     message = str(error)[:1024]

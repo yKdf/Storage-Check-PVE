@@ -1,5 +1,5 @@
 Package: proxmox-storage-dependencies
-Version: 0.2.2
+Version: 0.2.3
 Architecture: all
 Maintainer: Storage Check Contributors <root@localhost>
 Section: admin

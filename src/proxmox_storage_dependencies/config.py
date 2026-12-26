@@ -26,6 +26,7 @@ class Settings:
     requireQuorum: bool = True
     startupDelay: int = 0
     maxParallelStarts: int = 1
+    nvmeIoQueues: int = 0
     guestDependencies: dict[int, tuple[int, ...]] = field(default_factory=dict)
 
 
@@ -36,6 +37,7 @@ RANGES = {
     "checkTimeout": (1, 120),
     "startupDelay": (0, 86400),
     "maxParallelStarts": (1, 64),
+    "nvmeIoQueues": (0, 65535),
 }
 
 

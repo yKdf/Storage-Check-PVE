@@ -42,9 +42,12 @@ As preferências são persistidas em `/etc/pve/priv/proxmox-storage-dependencies
 | `requireQuorum` | `true` | Mantém a fila em espera sem quorum. As operações nativas continuam sujeitas às verificações do próprio Proxmox. |
 | `startupDelay` | `0` | Atraso adicional do agendador, em segundos, depois do atraso nativo do node. |
 | `maxParallelStarts` | `1` | Número máximo de tasks de início simultâneas. |
+| `nvmeIoQueues` | `0` | Número de filas de I/O por controlador NVMe-oF TCP. Use `0` para desativar o ajuste. |
 | `guestDependencies` | `{}` | Dependências opcionais entre guests do mesmo node. Exemplo de formato `{"104":[101]}`. |
 
 No painel de um node, omita os campos que devem herdar a configuração global. Ao definir `guestDependencies` no node, a definição inteira substitui o mapa global. Dependências de discos e volumes são descobertas automaticamente, inclusive para guests sem dependências explícitas entre si.
+
+Para aplicar `--nr-io-queues=4`, preencha **NVMe-oF I/O queues (0 = default)** com `4` em **Storage Check → Configurações**. Em clusters, atualize o Storage Check em todos os nodes antes de salvar esse campo. O pacote ajusta `/usr/share/perl5/PVE/NVMeOF.pm` no próximo ciclo do serviço e reaplica o valor após atualizações que substituem o arquivo. O ajuste vale para novas conexões iniciadas por processos que carregaram a versão atualizada do módulo. Consulte `journalctl -u proxmox-storage-dependencies.service` se o layout do módulo mudar e o ajuste deixar de ser aplicado.
 
 O agendador usa a prioridade `Startup/Shutdown order` e o atraso `Startup delay` configurados no Proxmox. Guests já em execução podem satisfazer dependências. Uma dependência explícita de guest exige que o guest esteja em execução. Se estiver fora do autostart, ele precisa ser iniciado por seu operador ou pelo HA. Cada guest iniciado ou observado em execução é registrado para o boot atual. Se ele for desligado depois, o agendador de boot deixa esse desligamento em vigor.
 
